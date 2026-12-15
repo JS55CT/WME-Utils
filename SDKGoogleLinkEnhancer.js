@@ -659,12 +659,17 @@ const SDKGoogleLinkEnhancer = (() => {
                 throw new Error(msg);
             }
             const existingLinks = {};
-            let thisVenue;
-            try { thisVenue = sdk.Editing.getSelection(); } catch (e) { return {}; }
-            if (thisVenue?.objectType !== "venue")
-                return {};
+            let selectedVenueId = null;
+            try {
+                const selection = sdk.Editing.getSelection();
+                if (selection?.objectType === "venue") {
+                    selectedVenueId = selection.ids[0];
+                }
+            } catch (e) {
+                selectedVenueId = null;
+            }
             for (const venue of sdk.DataModel.Venues.getAll()) {
-                const isThisVenue = venue.id === thisVenue.ids[0];
+                const isThisVenue = selectedVenueId !== null && venue.id === selectedVenueId;
                 const thisPlaceIDs = [];
                 for (const provID of venue.externalProviderIds) {
                     const id = provID;

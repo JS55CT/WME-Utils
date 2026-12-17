@@ -2,7 +2,7 @@
 // ==UserScript==
 // @name         WME Utils - SDK Google Link Enhancer
 // @namespace    WazeDev
-// @version      2026.10.02.1
+// @version      2026.12.15.1
 // @description  Adds some extra WME functionality related to Google place links.
 // @author       WazeDev group
 // @include      /^https:\/\/(www|beta)\.waze\.com\/(?!user\/)(.{2,6}\/)?editor\/?.*$/
@@ -53,8 +53,8 @@ const SDKGoogleLinkEnhancer = (() => {
     }
     class GLE {
         #DISABLE_CLOSED_PLACES = false; // Set to TRUE if the feature needs to be temporarily disabled, e.g. during the COVID-19 pandemic.
-        #EXT_PROV_ELEM_QUERY = "wz-list-item.external-provider";
-        #EXT_PROV_ELEM_CONTENT_QUERY = "div.external-provider-content";
+        #EXT_PROV_ELEM_QUERY = 'wz-list.external-providers-list > wz-list-item:has([slot="item-key"])';
+        #EXT_PROV_ELEM_CONTENT_QUERY = 'div[slot="item-key"]';
         linkCache;
         #enabled = false;
         #venueChangeHandler = null;
@@ -117,6 +117,12 @@ const SDKGoogleLinkEnhancer = (() => {
                 },
                 pointRadius: (context) => {
                     return context?.feature?.properties?.style?.pointRadius;
+                },
+                fillColor: (context) => {
+                    return context?.feature?.properties?.style?.fillColor;
+                },
+                strokeOpacity: (context) => {
+                    return context?.feature?.properties?.style?.strokeOpacity;
                 },
             },
             styleRules: [
@@ -583,9 +589,10 @@ const SDKGoogleLinkEnhancer = (() => {
                     const $linkEl = $(linkEl);
                     extProvElements.push($linkEl);
                     const id = this.#getIdFromElement($linkEl);
-                    promises.push(this.linkCache.getPlace(id));
+                    promises.push(id ? this.linkCache.getPlace(id) : Promise.resolve(null));
                 });
-                const links = await Promise.all(promises);
+                const results = await Promise.allSettled(promises);
+                const links = results.map((res) => (res.status === "fulfilled" ? res.value : null));
                 extProvElements.forEach(($extProvElem, i) => {
                     const id = this.#getIdFromElement($extProvElem);
                     if (!id)
@@ -652,12 +659,17 @@ const SDKGoogleLinkEnhancer = (() => {
                 throw new Error(msg);
             }
             const existingLinks = {};
-            let thisVenue;
-            try { thisVenue = sdk.Editing.getSelection(); } catch (e) { return {}; }
-            if (thisVenue?.objectType !== "venue")
-                return {};
+            let selectedVenueId = null;
+            try {
+                const selection = sdk.Editing.getSelection();
+                if (selection?.objectType === "venue") {
+                    selectedVenueId = selection.ids[0];
+                }
+            } catch (e) {
+                selectedVenueId = null;
+            }
             for (const venue of sdk.DataModel.Venues.getAll()) {
-                const isThisVenue = venue.id === thisVenue.ids[0];
+                const isThisVenue = selectedVenueId !== null && venue.id === selectedVenueId;
                 const thisPlaceIDs = [];
                 for (const provID of venue.externalProviderIds) {
                     const id = provID;
@@ -769,7 +781,7 @@ const SDKGoogleLinkEnhancer = (() => {
                         styleName: "googlePlaceLineStyle",
                         style: {
                             strokeWidth: 3,
-                            strokeDashstyle: "12 8",
+                            strokeDashStyle: "12 8",
                             strokeColor: "#FF0",
                             label,
                             labelYOffset: 45,
@@ -800,7 +812,9 @@ const SDKGoogleLinkEnhancer = (() => {
             return venue?.externalProviderIds?.[providerIndex] ?? null;
         }
         #addHoverEvent($el) {
-            $el.hover(() => this.#addPoint(this.#getIdFromElement($el)), () => this.#destroyPoint());
+            $el.off("mouseenter.gle mouseleave.gle")
+                .on("mouseenter.gle", () => this.#addPoint(this.#getIdFromElement($el)))
+                .on("mouseleave.gle", () => this.#destroyPoint());
         }
         #interceptGooglePlacesAPIs() {
             // --- Legacy PlacesService.getDetails interceptor ---
@@ -844,7 +858,7 @@ const SDKGoogleLinkEnhancer = (() => {
                             link.notFound = true;
                             that.linkCache.addPlace(request.placeId, link);
                             // Also store under CID if present in result.url, so lookups work with either ID format
-                            const cidMatchNotFound = result.url?.match(/[?&]cid=(\d+)/);
+                            const cidMatchNotFound = result?.url?.match(/[?&]cid=(\d+)/);
                             if (cidMatchNotFound && cidMatchNotFound[1]) {
                                 that.linkCache.addPlace(cidMatchNotFound[1], link);
                             }
